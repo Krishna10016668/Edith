@@ -1,0 +1,102 @@
+spring:
+  application:
+    name: edith
+  profiles:
+    default: gemini
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+
+server:
+  port: 8080
+
+edith:
+  chunking:
+    chunk-size: 500
+    overlap: 50
+  retrieval:
+    top-k: 4
+
+---
+spring:
+  config:
+    activate:
+      on-profile: gemini
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.autoconfigure.openai.OpenAiAutoConfiguration
+  ai:
+    openai:
+      api-key: unused-in-gemini-profile
+      chat:
+        enabled: false
+      embedding:
+        enabled: false
+      image:
+        enabled: false
+      audio:
+        speech:
+          enabled: false
+        transcription:
+          enabled: false
+
+edith:
+  gemini:
+    base-url: https://generativelanguage.googleapis.com
+    api-key: ${GEMINI_API_KEY:}
+    chat:
+      model: ${GEMINI_CHAT_MODEL:gemini-3.5-flash-lite}
+      temperature: 0.2
+    embedding:
+      model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
+      dimensions: 768
+  ai:
+    mode: "Gemini (${GEMINI_CHAT_MODEL:gemini-3.5-flash-lite} / ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001})"
+
+---
+spring:
+  config:
+    activate:
+      on-profile: openai
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY}
+      chat:
+        options:
+          model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
+          temperature: 0.2
+      embedding:
+        options:
+          model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+
+edith:
+  ai:
+    mode: "OpenAI (${OPENAI_CHAT_MODEL:gpt-4o-mini} / ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small})"
+
+---
+spring:
+  config:
+    activate:
+      on-profile: offline
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.autoconfigure.openai.OpenAiAutoConfiguration
+  ai:
+    openai:
+      api-key: offline-unused
+      chat:
+        enabled: false
+      embedding:
+        enabled: false
+      image:
+        enabled: false
+      audio:
+        speech:
+          enabled: false
+        transcription:
+          enabled: false
+
+edith:
+  ai:
+    mode: "Offline Deterministic Baseline"
