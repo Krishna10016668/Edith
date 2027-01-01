@@ -6,6 +6,15 @@ The core mission of Edith is to allow students to upload course materials or tex
 
 ---
 
+## 🌐 Live Demo
+
+- **Web App (Netlify):** [https://edith-6cum.netlify.app](https://edith-6cum.netlify.app)
+- **Backend API (Render):** [https://edith-xk46.onrender.com](https://edith-xk46.onrender.com) ([health check](https://edith-xk46.onrender.com/api/health))
+
+> *Note: The Render free tier spins down after 15 minutes of inactivity, so the first request may take ~30–60 seconds to wake up.*
+
+---
+
 ## 🏛️ High-Level System Architecture
 
 Edith follows a **Layered Monolith Architecture**. We intentionally avoid microservices and distributed complexity so that every step of the Retrieval-Augmented Generation (RAG) lifecycle is clear, transparent, and debuggable in pure Java.
@@ -73,10 +82,10 @@ Edith executes two primary data workflows:
 | **Stage 1** | **Spring Boot Foundation** | **Completed** | Maven setup, application configuration, diagnostic health endpoint, initial tests. |
 | **Stage 2** | **PDF Upload & Text Extraction** | **Completed** | Multipart upload, Apache PDFBox 3 integration, magic byte validation, page-level text extraction. |
 | **Stage 3** | **Text Chunking Strategy** | **Completed** | Sliding window algorithm, configurable overlap, InMemoryDocumentStore, chunk inspection endpoint. |
-| **Stage 4** | **Embeddings & Vector Storage** | **Completed** | Spring AI SimpleVectorStore, deterministic local embedding baseline, top-k similarity search, stale chunk eviction. |
+| **Stage 4** | **Embeddings & Vector Storage** | **Completed** | Spring AI `SimpleVectorStore` with batched indexing, Gemini/OpenAI/Offline embedding models, top-k similarity search, stale chunk eviction. |
 | **Stage 5** | **RAG Question Answering** | **Completed** | Prompt templating, RagService, QueryController, grounded answer synthesis, authoritative Java citations, insufficient-context guardrails. |
 | **Stage 6** | **Simple Frontend** | **Completed** | Clean AI dashboard in vanilla HTML5/CSS3/JS (edith-frontend), drag-and-drop PDF upload, indexing action, citation drawer, CORS enablement. |
-| **Stage 7** | **Testing & Integration** | **Completed** | Comprehensive 86-test regression suite, evidence sufficiency heuristic, encrypted PDF detection, lifecycle replacement verification, automated E2E script. |
+| **Stage 7** | **Testing & Integration** | **Completed** | Comprehensive 93-test regression suite, native Gemini `generateContent` / `batchEmbedContents` unit tests, evidence sufficiency heuristic, encrypted PDF detection, automated E2E script. |
 | **Stage 8** | **Interview Preparation Guide** | *Upcoming* | Deep architectural Q&A, trade-off analysis, resume-ready bullet points. |
 
 ---
@@ -88,7 +97,7 @@ Edith executes two primary data workflows:
 - Maven (or bundled `./mvnw` / `mvnw.cmd`)
 - Python 3 (or any static HTTP server for serving the frontend)
 
-### Running the Full Automated Backend Test Suite (86 Tests)
+### Running the Full Automated Backend Test Suite (93 Tests)
 ```bash
 # Windows
 .\mvnw.cmd test
@@ -156,6 +165,9 @@ python -m http.server 3000 --directory edith-frontend
 ```
 Then open your browser and navigate to: **`http://localhost:3000`**
 
+### Deployment
+- **Backend (Render via `Dockerfile`):** Builds with Maven + Java 21 and runs on `eclipse-temurin:21-jre` using `PORT` (default `8080`), `GEMINI_API_KEY` (or `SPRING_PROFILES_ACTIVE=offline`/`openai`), and `CORS_ALLOWED_ORIGINS`.
+- **Frontend (Netlify via `netlify.toml`):** Publishes `edith-frontend/` directly with no build step; API URL is configured in `edith-frontend/js/config.js`.
 
 ---
 
@@ -169,7 +181,7 @@ Then open your browser and navigate to: **`http://localhost:3000`**
   "status": "UP",
   "appName": "edith",
   "timestamp": "2026-10-17T14:48:00.000Z",
-  "stage": "OpenAI (gpt-4o-mini / text-embedding-3-small)"
+  "stage": "Gemini (gemini-3.5-flash-lite / gemini-embedding-001)"
 }
 ```
 
@@ -301,7 +313,7 @@ curl -X POST http://localhost:8080/api/documents/index
 ### 5. Semantic Similarity Search (Stage 4)
 - **Endpoint:** `POST /api/documents/search`
 - **Content-Type:** `application/json`
-- **Description:** Performs top-$k$ similarity search against indexed vector chunks using the local deterministic embedding model.
+- **Description:** Performs top-$k$ similarity search against indexed vector chunks using the active embedding model (Gemini, OpenAI, or Offline).
 
 #### Request Body (`SearchQueryRequest`):
 ```json
