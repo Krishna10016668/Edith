@@ -1,0 +1,7 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# The site is the plain HTML/CSS/JS in edith-frontend: there is nothing to
+# compile or install, so no build command is set. The Spring Boot backend
+# (pom.xml, src/) is not built here; it runs separately from the Dockerfile.
+[build]
+  publish = "edith-frontend"
