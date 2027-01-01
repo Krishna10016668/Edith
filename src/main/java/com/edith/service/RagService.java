@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -129,19 +130,23 @@ public class RagService {
         // 6. Invoke ChatModel
         ChatResponse chatResponse = chatModel.call(prompt);
         String rawAnswer = extractAnswer(chatResponse);
+        String provider = extractProvider(chatResponse);
+        boolean usedFallback = extractFallbackUsed(chatResponse);
 
         // 7. Check if the model or retrieved content indicates insufficient evidence
         boolean hasSufficientContext = evaluateContextSufficiency(rawAnswer);
 
-        log.info("Successfully generated RAG response for question: '{}' (hasSufficientContext={})",
-                question, hasSufficientContext);
+        log.info("Successfully generated RAG response for question: '{}' (hasSufficientContext={}, provider={}, usedFallback={})",
+                question, hasSufficientContext, provider, usedFallback);
 
         return new QuestionResponse(
                 question,
                 rawAnswer,
                 citations,
                 documentId,
-                hasSufficientContext
+                hasSufficientContext,
+                provider,
+                usedFallback
         );
     }
 
@@ -184,6 +189,30 @@ public class RagService {
         }
         String content = response.getResult().getOutput().getText();
         return (content != null && !content.isBlank()) ? content.trim() : NO_CONTEXT_ANSWER;
+    }
+
+    private String extractProvider(ChatResponse response) {
+        if (response == null || response.getMetadata() == null) {
+            return null;
+        }
+        ChatResponseMetadata metadata = response.getMetadata();
+        if (metadata.containsKey("provider")) {
+            Object provider = metadata.get("provider");
+            return provider == null ? null : String.valueOf(provider);
+        }
+        return null;
+    }
+
+    private boolean extractFallbackUsed(ChatResponse response) {
+        if (response == null || response.getMetadata() == null) {
+            return false;
+        }
+        ChatResponseMetadata metadata = response.getMetadata();
+        if (metadata.containsKey("fallbackUsed")) {
+            Object value = metadata.get("fallbackUsed");
+            return value instanceof Boolean flag ? flag : Boolean.parseBoolean(String.valueOf(value));
+        }
+        return false;
     }
 
     private boolean evaluateContextSufficiency(String answer) {

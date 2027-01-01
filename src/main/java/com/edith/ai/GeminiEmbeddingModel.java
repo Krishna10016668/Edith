@@ -9,11 +9,7 @@ import org.springframework.ai.embedding.Embedding;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.ai.embedding.EmbeddingResponse;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
@@ -27,14 +23,12 @@ import java.util.regex.Pattern;
 
 /**
  * Native Google Gemini REST implementation of Spring AI's EmbeddingModel.
- * Active on the 'gemini' profile.
+ * Wired by AiProviderConfig on the 'gemini' profile.
  *
  * Uses batchEmbedContents in batches of 50 (safely below Gemini's 100-item per-call limit),
  * caches embeddings keyed by SHA-256(model, dimensions, text) to avoid re-embedding duplicates,
  * retries transient per-minute HTTP 429 rate limits, and fails fast on daily quota exhaustion.
  */
-@Component
-@Profile("gemini")
 public class GeminiEmbeddingModel implements EmbeddingModel {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiEmbeddingModel.class);
@@ -53,14 +47,13 @@ public class GeminiEmbeddingModel implements EmbeddingModel {
     private final int dimensions;
     private final EmbeddingCache embeddingCache;
 
-    @Autowired
     public GeminiEmbeddingModel(
-            @Value("${edith.gemini.base-url:https://generativelanguage.googleapis.com}") String baseUrl,
-            @Value("${edith.gemini.api-key:}") String apiKey,
-            @Value("${edith.gemini.embedding.model:gemini-embedding-001}") String model,
-            @Value("${edith.gemini.embedding.dimensions:768}") int dimensions,
-            @Value("${edith.gemini.embedding.cache-max-entries:5000}") int cacheMaxEntries,
-            @Value("${edith.gemini.embedding.cache-file:}") String cacheFile) {
+            String baseUrl,
+            String apiKey,
+            String model,
+            int dimensions,
+            int cacheMaxEntries,
+            String cacheFile) {
         this(
                 RestClient.builder(),
                 baseUrl,

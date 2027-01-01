@@ -25,23 +25,6 @@ spring:
   config:
     activate:
       on-profile: gemini
-  autoconfigure:
-    exclude:
-      - org.springframework.ai.autoconfigure.openai.OpenAiAutoConfiguration
-  ai:
-    openai:
-      api-key: unused-in-gemini-profile
-      chat:
-        enabled: false
-      embedding:
-        enabled: false
-      image:
-        enabled: false
-      audio:
-        speech:
-          enabled: false
-        transcription:
-          enabled: false
 
 edith:
   gemini:
@@ -55,51 +38,34 @@ edith:
       dimensions: 768
       cache-max-entries: ${GEMINI_EMBEDDING_CACHE_MAX_ENTRIES:5000}
       cache-file: ${GEMINI_EMBEDDING_CACHE_FILE:.edith-cache/gemini-embeddings.bin}
-  ai:
-    mode: "Gemini (${GEMINI_CHAT_MODEL:gemini-3.5-flash-lite} / ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001})"
+      local-fallback-enabled: ${GEMINI_LOCAL_EMBEDDING_FALLBACK:true}
+  groq:
+    enabled: ${GROQ_FALLBACK_ENABLED:true}
+    base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
+    api-key: ${GROQ_API_KEY:}
+    chat:
+      model: ${GROQ_CHAT_MODEL:openai/gpt-oss-120b}
+      temperature: 0.2
 
 ---
 spring:
   config:
     activate:
-      on-profile: openai
-  ai:
-    openai:
-      api-key: ${OPENAI_API_KEY}
-      chat:
-        options:
-          model: ${OPENAI_CHAT_MODEL:gpt-4o-mini}
-          temperature: 0.2
-      embedding:
-        options:
-          model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+      on-profile: groq
 
 edith:
-  ai:
-    mode: "OpenAI (${OPENAI_CHAT_MODEL:gpt-4o-mini} / ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small})"
+  groq:
+    base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
+    api-key: ${GROQ_API_KEY:}
+    chat:
+      model: ${GROQ_CHAT_MODEL:openai/gpt-oss-120b}
+      temperature: 0.2
 
 ---
 spring:
   config:
     activate:
       on-profile: offline
-  autoconfigure:
-    exclude:
-      - org.springframework.ai.autoconfigure.openai.OpenAiAutoConfiguration
-  ai:
-    openai:
-      api-key: offline-unused
-      chat:
-        enabled: false
-      embedding:
-        enabled: false
-      image:
-        enabled: false
-      audio:
-        speech:
-          enabled: false
-        transcription:
-          enabled: false
 
 edith:
   ai:

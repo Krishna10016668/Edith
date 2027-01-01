@@ -1,5 +1,6 @@
 package com.edith.config;
 
+import com.edith.ai.LocalFallbackEmbeddingModel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
@@ -53,7 +54,19 @@ public class VectorStoreConfig {
             log.info("Batch-embedding {} documents via {}.",
                     documents.size(), batchEmbeddingModel.getClass().getSimpleName());
 
-            EmbeddingResponse response = batchEmbeddingModel.call(new EmbeddingRequest(texts, null));
+            EmbeddingResponse response;
+            String indexedProvider = null;
+            if (batchEmbeddingModel instanceof LocalFallbackEmbeddingModel fallbackModel) {
+                LocalFallbackEmbeddingModel.BatchResult batchResult = fallbackModel.indexBatch(texts);
+                response = batchResult.response();
+                indexedProvider = batchResult.provider();
+                if (batchResult.fallbackUsed()) {
+                    log.info("Indexed {} documents using local lexical embedding fallback.", documents.size());
+                }
+            } else {
+                response = batchEmbeddingModel.call(new EmbeddingRequest(texts, null));
+            }
+
             List<Embedding> results = response.getResults();
             if (results == null || results.size() != documents.size()) {
                 int returned = results == null ? 0 : results.size();
@@ -67,6 +80,10 @@ public class VectorStoreConfig {
                 SimpleVectorStoreContent content = new SimpleVectorStoreContent(
                         doc.getId(), doc.getText(), doc.getMetadata(), embedding.getOutput());
                 this.store.put(doc.getId(), content);
+            }
+
+            if (indexedProvider != null && batchEmbeddingModel instanceof LocalFallbackEmbeddingModel fallbackModel) {
+                fallbackModel.setActiveIndexProvider(indexedProvider);
             }
         }
     }

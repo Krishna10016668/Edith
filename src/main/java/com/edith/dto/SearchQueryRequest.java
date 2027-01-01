@@ -23,8 +23,4 @@ public record SearchQueryRequest(
             minThreshold = 0.0;
         }
     }
-
-    public SearchQueryRequest(String query) {
-        this(query, 4, 0.0);
-    }
 }

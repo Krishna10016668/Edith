@@ -20,7 +20,6 @@ document.addEventListener('DOMContentLoaded', () => {
         isIndexed: false,
         isUploading: false,
         isIndexing: false,
-        isQuerying: false,
         lastAnswerText: ''
     };
 
@@ -64,6 +63,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Answer & Citations
         insufficientContextBanner: document.getElementById('insufficientContextBanner'),
+        answerProviderBadge: document.getElementById('answerProviderBadge'),
         answerContent: document.getElementById('answerContent'),
         copyAnswerBtn: document.getElementById('copyAnswerBtn'),
         citationsContainer: document.getElementById('citationsContainer'),
@@ -231,6 +231,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             el.docStatusCard.style.display = 'block';
             updateIndexBadge('not-indexed');
+            resetIndexButtonLabel();
             el.indexBtn.disabled = false;
             hideAlert(el.indexAlert);
 
@@ -313,6 +314,9 @@ document.addEventListener('DOMContentLoaded', () => {
         } finally {
             state.isIndexing = false;
             setButtonLoading(el.indexBtn, false, '⚡ Index Document for Search');
+            if (state.isIndexed) {
+                resetIndexButtonLabel();
+            }
             el.indexBtn.disabled = state.isIndexed;
         }
     }
@@ -364,7 +368,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         try {
-            state.isQuerying = true;
             hideAlert(el.queryAlert);
             setButtonLoading(el.askBtn, true, 'Searching & synthesizing...');
             showAnswerLoading();
@@ -378,8 +381,10 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (error) {
             showAlert(el.queryAlert, 'error', error.message);
             renderAnswerError(error.message);
+            if (state.activeDocument && error.status === 503) {
+                enableReindexOption();
+            }
         } finally {
-            state.isQuerying = false;
             setButtonLoading(el.askBtn, false, '🔍 Ask Edith');
         }
     }
@@ -410,6 +415,7 @@ document.addEventListener('DOMContentLoaded', () => {
         el.answerContent.appendChild(loadingBox);
 
         el.insufficientContextBanner.style.display = 'none';
+        hideProviderBadge();
         el.copyAnswerBtn.disabled = true;
     }
 
@@ -423,6 +429,7 @@ document.addEventListener('DOMContentLoaded', () => {
         answerTextNode.textContent = response.answer;
         el.answerContent.appendChild(answerTextNode);
         el.copyAnswerBtn.disabled = false;
+        renderProviderBadge(response.provider, response.usedFallback);
 
         // 2. Insufficient Context Banner
         if (response.hasSufficientContext === false) {
@@ -509,7 +516,46 @@ document.addEventListener('DOMContentLoaded', () => {
         errBox.className = 'alert alert-error';
         errBox.textContent = `Error: ${errorMessage}`;
         el.answerContent.appendChild(errBox);
+        hideProviderBadge();
         el.copyAnswerBtn.disabled = true;
+    }
+
+    function renderProviderBadge(provider, usedFallback) {
+        if (!el.answerProviderBadge || !provider) {
+            hideProviderBadge();
+            return;
+        }
+        const label = provider.charAt(0).toUpperCase() + provider.slice(1);
+        el.answerProviderBadge.textContent = usedFallback
+            ? `${label} (fallback)`
+            : label;
+        el.answerProviderBadge.className = usedFallback
+            ? 'provider-badge fallback'
+            : 'provider-badge';
+        el.answerProviderBadge.style.display = 'inline-flex';
+    }
+
+    function hideProviderBadge() {
+        if (!el.answerProviderBadge) return;
+        el.answerProviderBadge.style.display = 'none';
+        el.answerProviderBadge.textContent = '';
+        el.answerProviderBadge.className = 'provider-badge';
+    }
+
+    function enableReindexOption() {
+        el.indexBtn.disabled = false;
+        const span = el.indexBtn.querySelector('span');
+        if (span) {
+            span.textContent = '↻ Re-index Document';
+        }
+    }
+
+    function resetIndexButtonLabel() {
+        const span = el.indexBtn.querySelector('span');
+        if (span) {
+            span.textContent = '⚡ Index Document for Search';
+        }
+        el.indexBtn.dataset.originalText = '⚡ Index Document for Search';
     }
 
     function resetAnswerAndCitations() {
@@ -527,6 +573,7 @@ document.addEventListener('DOMContentLoaded', () => {
         `;
         el.citationsCountBadge.textContent = '0';
         el.insufficientContextBanner.style.display = 'none';
+        hideProviderBadge();
         el.copyAnswerBtn.disabled = true;
     }
 

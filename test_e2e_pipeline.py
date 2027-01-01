@@ -34,7 +34,7 @@ def test_health():
         assert data.get("status") == "UP"
         log("Health check passed: status=UP", "PASS")
 
-def create_sample_pdf_bytes(title="Edith Syllabus"):
+def create_sample_pdf_bytes():
     # Minimal valid single-page PDF with %PDF- header and basic text stream
     content = (
         b"%PDF-1.4\n"

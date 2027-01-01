@@ -37,7 +37,6 @@
 
     --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
     --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.07), 0 2px 4px -2px rgb(0 0 0 / 0.07);
-    --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.08);
 
     --radius-sm: 6px;
     --radius-md: 10px;
@@ -442,6 +441,24 @@ body {
     background-color: var(--success-bg);
     color: var(--success);
     border: 1px solid var(--success-border);
+}
+
+.provider-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem 0.55rem;
+    border-radius: 9999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    background-color: var(--bg-muted);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+}
+
+.provider-badge.fallback {
+    background-color: var(--warning-bg);
+    color: var(--warning);
+    border-color: var(--warning-border);
 }
 
 /* Question Console */

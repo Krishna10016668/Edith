@@ -36,8 +36,8 @@ Edith follows a **Layered Monolith Architecture**. We intentionally avoid micros
 +-------------------------------------------------------------------------+
 |                     AI & Vector Store Integration                       |
 |  - SimpleVectorStore  (In-memory cosine similarity vector index)        |
-|  - EmbeddingModel     (Generates dense mathematical text embeddings)    |
-|  - ChatModel          (Interacts with LLM for context-aware generation) |
+|  - EmbeddingModel     (Gemini + local lexical fallback + disk cache)    |
+|  - ChatModel          (Gemini + automatic Groq failover)                |
 +-------------------------------------------------------------------------+
 ```
 
@@ -50,7 +50,7 @@ Edith executes two primary data workflows:
 ### 1. Ingestion Pipeline (Upload -> Index)
 1. **PDF Upload**: User uploads a document via `POST /api/documents/upload`.
 2. **Text Extraction**: `PdfService` parses the document using Apache PDFBox 3.
-3. **Chunking**: `ChunkingService` breaks continuous text into uniform chunks (e.g., 500 characters with a 50-character overlap) to preserve contextual boundaries.
+3. **Chunking**: `ChunkingService` breaks continuous text into uniform chunks (default `1600` characters with a `160`-character overlap) to preserve contextual boundaries.
 4. **Vector Embedding**: Each chunk is transformed into a dense numerical vector via the `EmbeddingModel`.
 5. **Vector Indexing**: Chunks and their vectors are stored in memory using `SimpleVectorStore`.
 
@@ -73,10 +73,10 @@ Edith executes two primary data workflows:
 | **Stage 1** | **Spring Boot Foundation** | **Completed** | Maven setup, application configuration, diagnostic health endpoint, initial tests. |
 | **Stage 2** | **PDF Upload & Text Extraction** | **Completed** | Multipart upload, Apache PDFBox 3 integration, magic byte validation, page-level text extraction. |
 | **Stage 3** | **Text Chunking Strategy** | **Completed** | Sliding window algorithm, configurable overlap, InMemoryDocumentStore, chunk inspection endpoint. |
-| **Stage 4** | **Embeddings & Vector Storage** | **Completed** | Spring AI `SimpleVectorStore` with batched indexing, Gemini/OpenAI/Offline embedding models, top-k similarity search, stale chunk eviction. |
-| **Stage 5** | **RAG Question Answering** | **Completed** | Prompt templating, RagService, QueryController, grounded answer synthesis, authoritative Java citations, insufficient-context guardrails. |
-| **Stage 6** | **Simple Frontend** | **Completed** | Clean AI dashboard in vanilla HTML5/CSS3/JS (edith-frontend), drag-and-drop PDF upload, indexing action, citation drawer, CORS enablement. |
-| **Stage 7** | **Testing & Integration** | **Completed** | Comprehensive 93-test regression suite, native Gemini `generateContent` / `batchEmbedContents` unit tests, evidence sufficiency heuristic, encrypted PDF detection, automated E2E script. |
+| **Stage 4** | **Embeddings & Vector Storage** | **Completed** | Spring AI `SimpleVectorStore` with batched indexing, persistent SHA-256 embedding cache, Gemini → local lexical embedding fallback, top-k similarity search, stale chunk eviction. |
+| **Stage 5** | **RAG Question Answering** | **Completed** | Prompt templating, RagService, QueryController, grounded answer synthesis, Gemini → Groq chat failover (`FallbackChatModel`), authoritative Java citations, insufficient-context guardrails. |
+| **Stage 6** | **Simple Frontend** | **Completed** | Clean AI dashboard in vanilla HTML5/CSS3/JS (edith-frontend), drag-and-drop PDF upload, indexing action, citation drawer, provider/fallback badge, auto local/deployed API URL detection, CORS enablement. |
+| **Stage 7** | **Testing & Integration** | **Completed** | Comprehensive 109-test regression suite, native Gemini and Groq failover unit tests, local embedding fallback pinning tests, evidence sufficiency heuristic, encrypted PDF detection, automated E2E script. |
 | **Stage 8** | **Interview Preparation Guide** | *Upcoming* | Deep architectural Q&A, trade-off analysis, resume-ready bullet points. |
 
 ---
@@ -88,7 +88,7 @@ Edith executes two primary data workflows:
 - Maven (or bundled `./mvnw` / `mvnw.cmd`)
 - Python 3 (or any static HTTP server for serving the frontend)
 
-### Running the Full Automated Backend Test Suite (93 Tests)
+### Running the Full Automated Backend Test Suite (109 Tests)
 ```bash
 # Windows
 .\mvnw.cmd test
@@ -103,11 +103,11 @@ When the Spring Boot backend is running on `http://localhost:8080`:
 python test_e2e_pipeline.py
 ```
 
-### AI Mode Configuration (`gemini`, `openai`, or `offline`)
+### AI Mode Configuration (`gemini`, `groq`, or `offline`)
 
-Edith supports three Spring profiles:
+Edith supports three Spring profiles, plus automatic Gemini → Groq chat fallback in the default `gemini` profile:
 
-1. **Gemini Mode (Default):** Uses Google Gemini's native REST API (`gemini-3.5-flash-lite` + `gemini-embedding-001` via `batchEmbedContents`).
+1. **Gemini Mode (Default) + Optional Groq Chat Fallback:** Uses Google Gemini's native REST API (`gemini-3.5-flash-lite` + `gemini-embedding-001` via `batchEmbedContents`).
    Get a free API key from Google AI Studio and set it in your environment (never commit or hardcode keys):
    ```powershell
    # Windows PowerShell
@@ -115,17 +115,33 @@ Edith supports three Spring profiles:
    # Optional overrides:
    # $env:GEMINI_CHAT_MODEL="gemini-3.5-flash-lite"
    # $env:GEMINI_EMBEDDING_MODEL="gemini-embedding-001"
+   # $env:GEMINI_LOCAL_EMBEDDING_FALLBACK="true"      # Set to false to disable local embedding fallback
+
+   # Optional automatic Groq chat fallback whenever Gemini chat fails (rate limit, quota, 5xx, timeout):
+   $env:GROQ_API_KEY="your-groq-api-key"
+   # Optional Groq overrides:
+   # $env:GROQ_BASE_URL="https://api.groq.com/openai/v1" # Any OpenAI-compatible base URL
+   # $env:GROQ_CHAT_MODEL="openai/gpt-oss-120b"
+   # $env:GROQ_FALLBACK_ENABLED="true"                  # Set to false to disable fallback
    ```
    ```bash
    # Linux / macOS
    export GEMINI_API_KEY="your-gemini-api-key"
+   # Optional Groq chat fallback:
+   export GROQ_API_KEY="your-groq-api-key"
    ```
+   When Gemini fails on chat generation, Edith automatically answers using Groq and marks the response with `provider: "groq"` and `usedFallback: true` (shown as a **Groq (fallback)** badge in the UI). Because GroqCloud does not provide a native embeddings API, when Gemini's embedding quota is exhausted during PDF indexing, Edith automatically falls back to `DeterministicLocalEmbeddingModel` (`GEMINI_LOCAL_EMBEDDING_FALLBACK=true` by default) so indexing succeeds and Q&A still runs on Groq. Searches for a locally-indexed document stay pinned to local embeddings; if Gemini fails while searching a Gemini-indexed document, Edith returns HTTP `503` prompting you to click **Re-index Document** instead of mixing vector spaces. If `GEMINI_API_KEY` is blank and `GROQ_API_KEY` is set, Edith starts with Groq chat paired with `DeterministicLocalEmbeddingModel`.
 
-2. **OpenAI Mode:** Uses `gpt-4o-mini` and `text-embedding-3-small` via `spring-ai-openai-spring-boot-starter`.
+2. **Standalone Groq Mode:** Uses Groq's OpenAI-compatible REST API (`openai/gpt-oss-120b`) for chat paired with `DeterministicLocalEmbeddingModel` for local lexical embeddings (no Gemini key required).
    ```powershell
    # Windows PowerShell
-   $env:OPENAI_API_KEY="your-openai-api-key"
-   .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=openai"
+   $env:GROQ_API_KEY="your-groq-api-key"
+   .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=groq"
+   ```
+   ```bash
+   # Linux / macOS
+   export GROQ_API_KEY="your-groq-api-key"
+   ./mvnw spring-boot:run -Dspring-boot.run.profiles=groq
    ```
 
 3. **Offline Mode (No API key required):** Uses `DeterministicLocalChatModel` and `DeterministicLocalEmbeddingModel` (`@Profile("offline")`) for offline demos and CI. All Spring Boot integration tests run automatically under the `offline` profile.
@@ -147,7 +163,7 @@ Edith supports three Spring profiles:
 ./mvnw spring-boot:run
 ```
 
-> **IntelliJ IDEA shortcut:** Open the project folder, select **JDK 21** (or 25) in *Project Structure* and **Bundled (Maven 3)** in *Settings → Build Tools → Maven*. In *Edit Configurations → EdithApplication → Modify options → Environment variables*, set `GEMINI_API_KEY=...` (or set *Active profiles* to `openai` / `offline`), and run `EdithApplication`. Right-click `edith-frontend/index.html` → **Open In → Browser** without needing Python.
+> **IntelliJ IDEA shortcut:** Open the project folder, select **JDK 21** (or 25) in *Project Structure* and **Bundled (Maven 3)** in *Settings → Build Tools → Maven*. In *Edit Configurations → EdithApplication → Modify options → Environment variables*, set `GEMINI_API_KEY=...` (and optionally `GROQ_API_KEY=...`, or set *Active profiles* to `groq` / `offline`), and run `EdithApplication`. Right-click `edith-frontend/index.html` → **Open In → Browser** without needing Python.
 
 ### 2. Starting the Frontend Dashboard (Port 3000)
 In a separate terminal window:
@@ -157,8 +173,8 @@ python -m http.server 3000 --directory edith-frontend
 Then open your browser and navigate to: **`http://localhost:3000`**
 
 ### Deployment
-- **Backend (Render via `Dockerfile`):** Builds with Maven + Java 21 and runs on `eclipse-temurin:21-jre` using `PORT` (default `8080`), `GEMINI_API_KEY` (or `SPRING_PROFILES_ACTIVE=offline`/`openai`), and `CORS_ALLOWED_ORIGINS`.
-- **Frontend (Netlify via `netlify.toml`):** Publishes `edith-frontend/` directly with no build step; API URL is configured in `edith-frontend/js/config.js`.
+- **Backend (Render via `Dockerfile`):** Builds with Maven + Java 21 and runs on `eclipse-temurin:21-jre` using `PORT` (default `8080`), `GEMINI_API_KEY` (and optional `GROQ_API_KEY`, or `SPRING_PROFILES_ACTIVE=groq`/`offline`), and `CORS_ALLOWED_ORIGINS`.
+- **Frontend (Netlify via `netlify.toml`):** Publishes `edith-frontend/` directly with no build step; `edith-frontend/js/config.js` automatically selects `http://localhost:8080` on `localhost`/`127.0.0.1`/`file://` and `https://edith-xk46.onrender.com` when deployed.
 
 ---
 
@@ -172,7 +188,7 @@ Then open your browser and navigate to: **`http://localhost:3000`**
   "status": "UP",
   "appName": "edith",
   "timestamp": "2026-10-17T14:48:00.000Z",
-  "stage": "Gemini (gemini-3.5-flash-lite / gemini-embedding-001)"
+  "stage": "Gemini (gemini-3.5-flash-lite / gemini-embedding-001) + Groq chat fallback (openai/gpt-oss-120b) + local embedding fallback"
 }
 ```
 
@@ -247,8 +263,8 @@ curl -X GET http://localhost:8080/api/documents/chunks
   "filename": "lecture-notes.pdf",
   "totalPages": 2,
   "totalChunks": 4,
-  "chunkSize": 500,
-  "overlap": 50,
+  "chunkSize": 1600,
+  "overlap": 160,
   "chunks": [
     {
       "chunkId": "lecture-notes.pdf-p1-c0",
@@ -267,7 +283,7 @@ curl -X GET http://localhost:8080/api/documents/chunks
       "characterCount": 370
     }
   ],
-  "message": "Generated 4 chunks from 2 pages with chunk-size=500 and overlap=50."
+  "message": "Generated 4 chunks from 2 pages with chunk-size=1600 and overlap=160."
 }
 ```
 
@@ -304,7 +320,7 @@ curl -X POST http://localhost:8080/api/documents/index
 ### 5. Semantic Similarity Search (Stage 4)
 - **Endpoint:** `POST /api/documents/search`
 - **Content-Type:** `application/json`
-- **Description:** Performs top-$k$ similarity search against indexed vector chunks using the active embedding model (Gemini, OpenAI, or Offline).
+- **Description:** Performs top-$k$ similarity search against indexed vector chunks using the active embedding model (Gemini or Local).
 
 #### Request Body (`SearchQueryRequest`):
 ```json
@@ -375,9 +391,12 @@ curl -X POST http://localhost:8080/api/query \
     }
   ],
   "documentId": "doc-7f1a3b8c",
-  "hasSufficientContext": true
+  "hasSufficientContext": true,
+  "provider": "gemini",
+  "usedFallback": false
 }
 ```
+*(If Gemini fails and Groq answers, `"provider"` is `"groq"` and `"usedFallback"` is `true`.)*
 
 #### Insufficient Context Response (`200 OK`):
 When the uploaded document does not contain relevant information for the question (e.g. asking about Quantum Physics against a Cooking recipe PDF):
@@ -387,13 +406,17 @@ When the uploaded document does not contain relevant information for the questio
   "answer": "The uploaded study document does not contain relevant information to answer this question.",
   "citations": [],
   "documentId": "doc-7f1a3b8c",
-  "hasSufficientContext": false
+  "hasSufficientContext": false,
+  "provider": null,
+  "usedFallback": false
 }
 ```
 
 #### Error Responses:
 - **`400 Bad Request`**: Blank or missing question string.
 - **`404 Not Found`**: No document has been indexed yet.
+- **`429 Too Many Requests`**: Upstream AI provider rate limit or daily quota exceeded (when no fallback succeeds or fallback is disabled).
+- **`503 Service Unavailable`**: Gemini embeddings failed while searching a document indexed with Gemini embeddings; re-index the document to switch cleanly to local lexical embeddings.
 
 
 

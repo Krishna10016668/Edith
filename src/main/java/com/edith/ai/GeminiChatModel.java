@@ -7,15 +7,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.util.ArrayList;
@@ -23,13 +20,11 @@ import java.util.List;
 
 /**
  * Native Google Gemini REST implementation of Spring AI's ChatModel.
- * Active on the 'gemini' profile.
+ * Wired by AiProviderConfig on the 'gemini' profile.
  *
  * Uses the native Gemini generateContent endpoint with the x-goog-api-key header
  * so the API key never appears in request URLs or logs.
  */
-@Component
-@Profile("gemini")
 public class GeminiChatModel implements ChatModel {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiChatModel.class);
@@ -39,12 +34,11 @@ public class GeminiChatModel implements ChatModel {
     private final String model;
     private final double temperature;
 
-    @Autowired
     public GeminiChatModel(
-            @Value("${edith.gemini.base-url:https://generativelanguage.googleapis.com}") String baseUrl,
-            @Value("${edith.gemini.api-key:}") String apiKey,
-            @Value("${edith.gemini.chat.model:gemini-3.5-flash-lite}") String model,
-            @Value("${edith.gemini.chat.temperature:0.2}") double temperature) {
+            String baseUrl,
+            String apiKey,
+            String model,
+            double temperature) {
         this(RestClient.builder(), baseUrl, apiKey, model, temperature);
     }
 
@@ -130,7 +124,12 @@ public class GeminiChatModel implements ChatModel {
     }
 
     private ChatResponse buildResponse(String text) {
-        return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
+        ChatResponseMetadata metadata = ChatResponseMetadata.builder()
+                .model(model)
+                .keyValue("provider", "gemini")
+                .keyValue("fallbackUsed", false)
+                .build();
+        return new ChatResponse(List.of(new Generation(new AssistantMessage(text))), metadata);
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

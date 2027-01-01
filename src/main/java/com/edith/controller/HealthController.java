@@ -1,6 +1,8 @@
 package com.edith.controller;
 
+import com.edith.ai.AiModeInfo;
 import com.edith.dto.HealthResponse;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,9 +30,13 @@ public class HealthController {
 
     public HealthController(
             @Value("${spring.application.name:edith}") String applicationName,
-            @Value("${edith.ai.mode:OpenAI}") String aiMode) {
+            @Value("${edith.ai.mode:Unknown}") String configuredAiMode,
+            ObjectProvider<AiModeInfo> aiModeInfoProvider) {
         this.applicationName = applicationName;
-        this.aiMode = aiMode;
+        AiModeInfo info = aiModeInfoProvider != null ? aiModeInfoProvider.getIfAvailable() : null;
+        this.aiMode = (info != null && info.mode() != null && !info.mode().isBlank())
+                ? info.mode()
+                : configuredAiMode;
     }
 
     /**

@@ -15,15 +15,28 @@ import java.util.List;
  * @param citations            Authoritative list of source citations from retrieved chunks
  * @param documentId           Unique ID of the indexed document searched
  * @param hasSufficientContext True if relevant passages were retrieved to substantiate an answer
+ * @param provider             AI chat provider that produced the answer (e.g. "gemini", "groq"), or null if short-circuited
+ * @param usedFallback         True if the answer came from a fallback provider after the primary failed
  */
 public record QuestionResponse(
         String question,
         String answer,
         List<CitationItem> citations,
         String documentId,
-        boolean hasSufficientContext
+        boolean hasSufficientContext,
+        String provider,
+        boolean usedFallback
 ) {
     public QuestionResponse {
         citations = (citations == null) ? List.of() : List.copyOf(citations);
+    }
+
+    public QuestionResponse(
+            String question,
+            String answer,
+            List<CitationItem> citations,
+            String documentId,
+            boolean hasSufficientContext) {
+        this(question, answer, citations, documentId, hasSufficientContext, null, false);
     }
 }

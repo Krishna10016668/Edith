@@ -48,11 +48,4 @@ public record TextChunk(
     public TextChunk(String chunkId, String documentId, String text, int pageNumber, int chunkIndex, String sourceFilename) {
         this(chunkId, documentId, text, pageNumber, chunkIndex, sourceFilename, (text == null) ? 0 : text.length());
     }
-
-    /**
-     * Backward-compatible constructor for Stage 3 callers that defaults documentId to "doc-default".
-     */
-    public TextChunk(String chunkId, String text, int pageNumber, int chunkIndex, String sourceFilename) {
-        this(chunkId, "doc-default", text, pageNumber, chunkIndex, sourceFilename, (text == null) ? 0 : text.length());
-    }
 }

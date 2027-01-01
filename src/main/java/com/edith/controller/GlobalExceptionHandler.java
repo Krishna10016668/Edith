@@ -1,6 +1,7 @@
 package com.edith.controller;
 
 import com.edith.dto.ErrorResponse;
+import com.edith.exception.EmbeddingProviderMismatchException;
 import com.edith.exception.EmptyPdfException;
 import com.edith.exception.InvalidFileException;
 import com.edith.exception.NoDocumentIndexedException;
@@ -177,6 +178,18 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles query embedding failures when switching to local embeddings would mix incompatible vector spaces.
+     * HTTP 503 Service Unavailable
+     */
+    @ExceptionHandler(EmbeddingProviderMismatchException.class)
+    public ResponseEntity<ErrorResponse> handleEmbeddingProviderMismatch(
+            EmbeddingProviderMismatchException ex, HttpServletRequest request) {
+
+        log.warn("Embedding provider mismatch on {}: {}", request.getRequestURI(), ex.getMessage());
+        return buildErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), request);
+    }
+
+    /**
      * Handles upstream AI provider rate limit / quota exhaustion errors.
      * HTTP 429 Too Many Requests
      */
@@ -210,9 +223,9 @@ public class GlobalExceptionHandler {
         if (dailyQuota) {
             if (retryHint != null) {
                 return "AI API daily quota exceeded. Please try again in ~" + retryHint
-                        + " or switch to the offline profile.";
+                        + ", configure Groq chat fallback (GROQ_API_KEY), or switch to the offline profile.";
             }
-            return "AI API daily quota exceeded. Please wait for the daily quota reset or switch to the offline profile.";
+            return "AI API daily quota exceeded. Please wait for the daily quota reset, configure Groq chat fallback (GROQ_API_KEY), or switch to the offline profile.";
         }
         if (retryHint != null) {
             return "AI API rate limit exceeded. Please retry in ~" + retryHint + ".";

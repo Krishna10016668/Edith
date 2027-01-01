@@ -68,22 +68,6 @@ const ApiClient = {
     },
 
     /**
-     * Inspects chunks generated from the currently active document.
-     * GET /api/documents/chunks
-     */
-    async getChunks() {
-        try {
-            const response = await fetch(`${APP_CONFIG.API_BASE_URL}/api/documents/chunks`, {
-                method: 'GET',
-                headers: { 'Accept': 'application/json' }
-            });
-            return await this._parseResponse(response);
-        } catch (error) {
-            throw this._normalizeNetworkError(error);
-        }
-    },
-
-    /**
      * Submits a student question for RAG answer generation.
      * POST /api/query
      *
