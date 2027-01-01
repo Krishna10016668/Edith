@@ -8,5 +8,5 @@
  */
 const APP_CONFIG = {
     // Default URL for the local Spring Boot backend server
-    API_BASE_URL: 'http://localhost:8080'
+    API_BASE_URL: 'https://edith-xk46.onrender.com'
 };
