@@ -11,8 +11,11 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -121,27 +124,39 @@ public class DeterministicLocalChatModel implements ChatModel {
             return buildResponse(INSUFFICIENT_INFO_RESPONSE);
         }
 
-        // 4. Find cited page numbers from the prompt context blocks
-        Matcher matcher = PAGE_MARKER_PATTERN.matcher(contextSection);
-        StringBuilder citationsList = new StringBuilder();
-        while (matcher.find()) {
-            String pageCitation = "[Page " + matcher.group(1) + "]";
-            if (!citationsList.toString().contains(pageCitation)) {
-                if (!citationsList.isEmpty()) {
-                    citationsList.append(", ");
+        // 4. Parse passages and select the most relevant substantive excerpt(s)
+        List<ContextPassage> passages = parsePassages(contextSection);
+        List<ScoredPassage> ranked = scoreAndRankPassages(passages, questionTokens);
+
+        String citedPages;
+        String bestExcerpt;
+        if (!ranked.isEmpty()) {
+            List<ScoredPassage> selected = selectTopPassages(ranked, 2, 900);
+            Set<String> citedPageSet = new LinkedHashSet<>();
+            StringBuilder excerptBuilder = new StringBuilder();
+            for (ScoredPassage sp : selected) {
+                citedPageSet.add("[Page " + sp.passage.pageNumber + "]");
+                if (!excerptBuilder.isEmpty()) {
+                    excerptBuilder.append("\n\n");
                 }
-                citationsList.append(pageCitation);
+                excerptBuilder.append("[Page ").append(sp.passage.pageNumber).append("] ")
+                        .append(trimCleanly(sp.passage.text, 550));
             }
+            citedPages = String.join(", ", citedPageSet);
+            bestExcerpt = excerptBuilder.toString();
+        } else {
+            Matcher matcher = PAGE_MARKER_PATTERN.matcher(contextSection);
+            Set<String> citedPageSet = new LinkedHashSet<>();
+            while (matcher.find()) {
+                citedPageSet.add("[Page " + matcher.group(1) + "]");
+            }
+            citedPages = citedPageSet.isEmpty() ? "[Page 1]" : String.join(", ", citedPageSet);
+            bestExcerpt = findFallbackSnippet(contextSection);
         }
 
-        String citedPages = citationsList.isEmpty() ? "[Page 1]" : citationsList.toString();
-
-        // 5. Find the most relevant context passage containing the matching question tokens
-        String bestSnippet = findBestSnippet(contextSection, questionTokens);
-
         String answer;
-        if (!bestSnippet.isEmpty()) {
-            answer = String.format("Based on %s, %s", citedPages, bestSnippet);
+        if (!bestExcerpt.isEmpty()) {
+            answer = String.format("Based on %s:\n\n%s", citedPages, bestExcerpt);
         } else {
             answer = String.format("Based on the provided context in %s, the document discusses this topic.", citedPages);
         }
@@ -207,56 +222,142 @@ public class DeterministicLocalChatModel implements ChatModel {
     }
 
 
-    private String findBestSnippet(String contextSection, Set<String> questionTokens) {
-        String[] lines = contextSection.split("\n");
-        String fallbackLine = "";
+    private record ContextPassage(int pageNumber, String text) {}
 
-        for (String line : lines) {
+    private record ScoredPassage(ContextPassage passage, double score) {}
+
+    private List<ContextPassage> parsePassages(String contextSection) {
+        List<ContextPassage> passages = new ArrayList<>();
+        String[] lines = contextSection.split("\n");
+        int currentPage = 1;
+        boolean inPassage = false;
+        StringBuilder body = new StringBuilder();
+
+        for (String rawLine : lines) {
+            String trimmed = rawLine.trim();
+            if (trimmed.startsWith("[Page ") && trimmed.contains("]:")) {
+                if (inPassage && !body.toString().isBlank()) {
+                    passages.add(new ContextPassage(currentPage, body.toString().trim()));
+                }
+                Matcher m = PAGE_MARKER_PATTERN.matcher(trimmed);
+                currentPage = m.find() ? Integer.parseInt(m.group(1)) : 1;
+                inPassage = true;
+                body.setLength(0);
+            } else if (!trimmed.isEmpty() && !trimmed.startsWith("---")) {
+                if (!body.isEmpty()) {
+                    body.append("\n");
+                }
+                body.append(trimmed);
+            }
+        }
+
+        if (inPassage && !body.toString().isBlank()) {
+            passages.add(new ContextPassage(currentPage, body.toString().trim()));
+        }
+        return passages;
+    }
+
+    private List<ScoredPassage> scoreAndRankPassages(List<ContextPassage> passages, Set<String> questionTokens) {
+        List<ScoredPassage> scored = new ArrayList<>();
+        for (ContextPassage passage : passages) {
+            String lower = passage.text.toLowerCase(Locale.ROOT);
+            List<String> words = new ArrayList<>();
+            Matcher m = WORD_PATTERN.matcher(lower);
+            while (m.find()) {
+                words.add(m.group());
+            }
+
+            int distinctMatches = 0;
+            int totalMatches = 0;
+            for (String qToken : questionTokens) {
+                int tokenHits = 0;
+                for (String word : words) {
+                    if (isStemMatch(qToken, word)) {
+                        tokenHits++;
+                    }
+                }
+                if (tokenHits > 0) {
+                    distinctMatches++;
+                    totalMatches += Math.min(tokenHits, 4);
+                }
+            }
+
+            if (distinctMatches == 0) {
+                continue;
+            }
+
+            double score = (distinctMatches * 10.0) + (totalMatches * 1.5);
+
+            // Prefer substantive explanatory passages over bare section headings (e.g. "Types of Kernels:")
+            String compact = passage.text.trim();
+            if (compact.length() >= 80) {
+                score += 4.0;
+            } else if (compact.length() < 40 || compact.endsWith(":")) {
+                score -= 5.0;
+            }
+
+            // Slight boost when the passage reads like a definition or explanation
+            if (lower.contains(" is a ") || lower.contains(" is an ") || lower.contains(" is the ")
+                    || lower.contains(" is that ") || lower.contains(" refers to ") || lower.contains(" defined as ")) {
+                score += 3.0;
+            }
+
+            scored.add(new ScoredPassage(passage, score));
+        }
+
+        scored.sort(Comparator.comparingDouble(ScoredPassage::score).reversed());
+        return scored;
+    }
+
+    private List<ScoredPassage> selectTopPassages(List<ScoredPassage> ranked, int maxPassages, int maxTotalChars) {
+        List<ScoredPassage> selected = new ArrayList<>();
+        int usedChars = 0;
+        for (ScoredPassage sp : ranked) {
+            if (selected.size() >= maxPassages) {
+                break;
+            }
+            int projected = Math.min(sp.passage.text.length(), 550);
+            if (!selected.isEmpty() && usedChars + projected > maxTotalChars) {
+                break;
+            }
+            selected.add(sp);
+            usedChars += projected;
+        }
+        return selected;
+    }
+
+    private String trimCleanly(String text, int maxChars) {
+        String normalized = text.replaceAll("[ \\t]+", " ").replaceAll("\n{3,}", "\n\n").trim();
+        if (normalized.length() <= maxChars) {
+            return normalized;
+        }
+        int cutoff = normalized.lastIndexOf('.', maxChars);
+        if (cutoff >= maxChars / 2) {
+            return normalized.substring(0, cutoff + 1).trim();
+        }
+        int wordBoundary = normalized.lastIndexOf(' ', maxChars);
+        if (wordBoundary >= maxChars / 2) {
+            return normalized.substring(0, wordBoundary).trim() + "...";
+        }
+        return normalized.substring(0, maxChars).trim() + "...";
+    }
+
+    private String findFallbackSnippet(String contextSection) {
+        StringBuilder sb = new StringBuilder();
+        for (String line : contextSection.split("\n")) {
             String trimmed = line.trim();
             if (trimmed.isEmpty() || trimmed.startsWith("---") || trimmed.startsWith("[Page") || trimmed.startsWith("Source:")) {
                 continue;
             }
-
-            if (fallbackLine.isEmpty()) {
-                fallbackLine = trimmed;
+            if (!sb.isEmpty()) {
+                sb.append(" ");
             }
-
-            // Check if this line contains any matching question token directly or via stem
-            String lower = trimmed.toLowerCase(Locale.ROOT);
-            boolean matched = false;
-            for (String token : questionTokens) {
-                if (lower.contains(token)) {
-                    matched = true;
-                    break;
-                }
-            }
-
-            if (!matched) {
-                Matcher lineMatcher = WORD_PATTERN.matcher(lower);
-                while (lineMatcher.find()) {
-                    String lineWord = lineMatcher.group();
-                    for (String token : questionTokens) {
-                        if (isStemMatch(token, lineWord)) {
-                            matched = true;
-                            break;
-                        }
-                    }
-                    if (matched) break;
-                }
-            }
-
-            if (matched) {
-                if (trimmed.length() > 160) {
-                    return trimmed.substring(0, 160).trim() + "...";
-                }
-                return trimmed;
+            sb.append(trimmed);
+            if (sb.length() >= 400) {
+                break;
             }
         }
-
-        if (fallbackLine.length() > 160) {
-            return fallbackLine.substring(0, 160).trim() + "...";
-        }
-        return fallbackLine;
+        return trimCleanly(sb.toString(), 550);
     }
 
 

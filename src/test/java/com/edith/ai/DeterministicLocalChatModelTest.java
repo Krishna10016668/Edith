@@ -163,4 +163,34 @@ class DeterministicLocalChatModelTest {
         assertFalse(answer.isBlank());
         assertTrue(answer.contains("does not contain sufficient information"));
     }
+
+    @Test
+    @DisplayName("Should prefer substantive explanatory passage over short heading and return full excerpt (>160 chars)")
+    void shouldPreferFullExplanatoryPassageOverShortHeading() {
+        String longDefinition = "A kernel is that part of the operating system which interacts directly with the hardware " +
+                "and performs the most crucial tasks. It is the heart and core component of the OS and the very first " +
+                "part loaded on start-up. It manages processes, memory, files, and I/O devices cleanly.";
+        String promptContent = """
+                You are Edith.
+
+                --- Context Passages ---
+                [Page 7] (Source: os.pdf, Chunk: c19):
+                Types of Kernels:
+
+                [Page 7] (Source: os.pdf, Chunk: c18):
+                %s
+                --- End Context Passages ---
+
+                Student Question: What is kernel?
+                """.formatted(longDefinition);
+
+        ChatResponse response = chatModel.call(new Prompt(List.of(new UserMessage(promptContent))));
+        String text = response.getResult().getOutput().getText();
+
+        assertTrue(text.contains("[Page 7]"));
+        assertTrue(text.contains("interacts directly with the hardware"),
+                "Expected full explanatory passage, got: " + text);
+        assertTrue(text.contains("very first part loaded on start-up"),
+                "Expected excerpt not to be truncated at 160 chars, got: " + text);
+    }
 }
