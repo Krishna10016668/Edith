@@ -6,15 +6,6 @@ The core mission of Edith is to allow students to upload course materials or tex
 
 ---
 
-## 🌐 Live Demo
-
-- **Web App (Netlify):** [https://edith-6cum.netlify.app](https://edith-6cum.netlify.app)
-- **Backend API (Render):** [https://edith-xk46.onrender.com](https://edith-xk46.onrender.com) ([health check](https://edith-xk46.onrender.com/api/health))
-
-> *Note: The Render free tier spins down after 15 minutes of inactivity, so the first request may take ~30–60 seconds to wake up.*
-
----
-
 ## 🏛️ High-Level System Architecture
 
 Edith follows a **Layered Monolith Architecture**. We intentionally avoid microservices and distributed complexity so that every step of the Retrieval-Augmented Generation (RAG) lifecycle is clear, transparent, and debuggable in pure Java.
