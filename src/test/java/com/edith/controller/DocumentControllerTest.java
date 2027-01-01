@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -17,8 +18,10 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -138,8 +141,8 @@ class DocumentControllerTest {
                 .andExpect(jsonPath("$.filename").value("ai-study-guide.pdf"))
                 .andExpect(jsonPath("$.totalPages").value(2))
                 .andExpect(jsonPath("$.totalChunks").value(2))
-                .andExpect(jsonPath("$.chunkSize").value(500))
-                .andExpect(jsonPath("$.overlap").value(50))
+                .andExpect(jsonPath("$.chunkSize").value(1600))
+                .andExpect(jsonPath("$.overlap").value(160))
                 .andExpect(jsonPath("$.chunks").isArray())
                 .andExpect(jsonPath("$.chunks", hasSize(2)))
                 .andExpect(jsonPath("$.chunks[0].chunkId").value(containsString("ai-study-guide.pdf-p1-c0")))
@@ -582,6 +585,68 @@ class DocumentControllerTest {
         assertThat(response.getBody().message()).contains("maximum allowed upload limit (20MB)");
         assertThat(response.getBody().path()).isEqualTo("/api/documents/upload");
         assertThat(response.getBody().timestamp()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("HttpClientErrorException.TooManyRequests for daily quota is mapped to 429 Too Many Requests")
+    void handleRateLimit_dailyQuota_returns429WithRetryHint() {
+        String errorBody = """
+                {
+                  "error": {
+                    "code": 429,
+                    "message": "Embed content requests per day limit exceeded. Please retry in 23h9m37s.",
+                    "details": [
+                      {
+                        "violations": [
+                          { "quotaId": "EmbedContentRequestsPerDayPerUserPerProjectPerModel-FreeTier" }
+                        ]
+                      },
+                      { "retryDelay": "83377s" }
+                    ]
+                  }
+                }
+                """;
+        HttpClientErrorException.TooManyRequests ex =
+                (HttpClientErrorException.TooManyRequests) HttpClientErrorException.create(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Too Many Requests",
+                        HttpHeaders.EMPTY,
+                        errorBody.getBytes(StandardCharsets.UTF_8),
+                        StandardCharsets.UTF_8
+                );
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/documents/index");
+
+        ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleRateLimit(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().status()).isEqualTo(429);
+        assertThat(response.getBody().error()).isEqualTo("Too Many Requests");
+        assertThat(response.getBody().message()).contains("daily quota exceeded").contains("23h 9m").contains("offline");
+        assertThat(response.getBody().path()).isEqualTo("/api/documents/index");
+    }
+
+    @Test
+    @DisplayName("HttpClientErrorException.TooManyRequests for transient rate limit returns 429 with seconds hint")
+    void handleRateLimit_transient_returns429WithSecondsHint() {
+        String errorBody = """
+                { "error": { "details": [ { "retryDelay": "27s" } ] } }
+                """;
+        HttpClientErrorException.TooManyRequests ex =
+                (HttpClientErrorException.TooManyRequests) HttpClientErrorException.create(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Too Many Requests",
+                        HttpHeaders.EMPTY,
+                        errorBody.getBytes(StandardCharsets.UTF_8),
+                        StandardCharsets.UTF_8
+                );
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/documents/index");
+
+        ResponseEntity<ErrorResponse> response = globalExceptionHandler.handleRateLimit(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).contains("rate limit exceeded").contains("27s");
     }
 }
 

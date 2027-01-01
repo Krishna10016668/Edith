@@ -15,8 +15,8 @@ edith:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
   chunking:
-    chunk-size: 500
-    overlap: 50
+    chunk-size: 1600
+    overlap: 160
   retrieval:
     top-k: 4
 
@@ -53,6 +53,8 @@ edith:
     embedding:
       model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
       dimensions: 768
+      cache-max-entries: ${GEMINI_EMBEDDING_CACHE_MAX_ENTRIES:5000}
+      cache-file: ${GEMINI_EMBEDDING_CACHE_FILE:.edith-cache/gemini-embeddings.bin}
   ai:
     mode: "Gemini (${GEMINI_CHAT_MODEL:gemini-3.5-flash-lite} / ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001})"
 

@@ -33,3 +33,6 @@ target/
 *.log
 .env
 .env.local
+
+### Local Embedding Cache ###
+.edith-cache/

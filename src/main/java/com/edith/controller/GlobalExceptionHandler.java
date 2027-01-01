@@ -14,11 +14,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Instant;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Centralized exception interceptor for all REST controllers.
@@ -34,6 +37,10 @@ import java.time.Instant;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final Pattern RETRY_DELAY_PATTERN =
+            Pattern.compile("\"retryDelay\"\\s*:\\s*\"(\\d+(?:\\.\\d+)?)s\"|Please retry in\\s+(\\d+(?:\\.\\d+)?)s");
+    private static final Pattern DAILY_QUOTA_PATTERN =
+            Pattern.compile("PerDay|requests\\s+per\\s+day", Pattern.CASE_INSENSITIVE);
 
     /**
      * Handles requests for document chunks or queries when no document has been uploaded yet.
@@ -170,6 +177,19 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles upstream AI provider rate limit / quota exhaustion errors.
+     * HTTP 429 Too Many Requests
+     */
+    @ExceptionHandler(HttpClientErrorException.TooManyRequests.class)
+    public ResponseEntity<ErrorResponse> handleRateLimit(
+            HttpClientErrorException.TooManyRequests ex, HttpServletRequest request) {
+
+        String message = buildRateLimitMessage(ex.getResponseBodyAsString());
+        log.warn("Upstream rate limit (429) on {}: {}", request.getRequestURI(), message);
+        return buildErrorResponse(HttpStatus.TOO_MANY_REQUESTS, message, request);
+    }
+
+    /**
      * Fallback handler for any uncaught unexpected exceptions.
      * HTTP 500 Internal Server Error
      */
@@ -180,6 +200,48 @@ public class GlobalExceptionHandler {
         log.error("Unhandled exception on {}: {}", request.getRequestURI(), ex.getMessage(), ex);
         String safeMessage = "An unexpected server error occurred while processing your request.";
         return buildErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, safeMessage, request);
+    }
+
+    private String buildRateLimitMessage(String responseBody) {
+        String body = responseBody == null ? "" : responseBody;
+        boolean dailyQuota = DAILY_QUOTA_PATTERN.matcher(body).find();
+        String retryHint = formatRetryDelayHint(body);
+
+        if (dailyQuota) {
+            if (retryHint != null) {
+                return "AI API daily quota exceeded. Please try again in ~" + retryHint
+                        + " or switch to the offline profile.";
+            }
+            return "AI API daily quota exceeded. Please wait for the daily quota reset or switch to the offline profile.";
+        }
+        if (retryHint != null) {
+            return "AI API rate limit exceeded. Please retry in ~" + retryHint + ".";
+        }
+        return "AI API rate limit exceeded. Please wait a moment and try again.";
+    }
+
+    private String formatRetryDelayHint(String body) {
+        Matcher matcher = RETRY_DELAY_PATTERN.matcher(body);
+        if (!matcher.find()) {
+            return null;
+        }
+        String secondsStr = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+        try {
+            long totalSeconds = (long) Math.ceil(Double.parseDouble(secondsStr));
+            if (totalSeconds >= 3600) {
+                long hours = totalSeconds / 3600;
+                long minutes = (totalSeconds % 3600) / 60;
+                return minutes > 0 ? hours + "h " + minutes + "m" : hours + "h";
+            }
+            if (totalSeconds >= 60) {
+                long minutes = totalSeconds / 60;
+                long seconds = totalSeconds % 60;
+                return seconds > 0 ? minutes + "m " + seconds + "s" : minutes + "m";
+            }
+            return Math.max(1, totalSeconds) + "s";
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private ResponseEntity<ErrorResponse> buildErrorResponse(

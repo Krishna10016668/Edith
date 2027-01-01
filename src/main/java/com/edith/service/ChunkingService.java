@@ -37,8 +37,8 @@ public class ChunkingService {
     private final int overlap;
 
     public ChunkingService(
-            @Value("${edith.chunking.chunk-size:500}") int chunkSize,
-            @Value("${edith.chunking.overlap:50}") int overlap) {
+            @Value("${edith.chunking.chunk-size:1600}") int chunkSize,
+            @Value("${edith.chunking.overlap:160}") int overlap) {
 
         validateConfiguration(chunkSize, overlap);
         this.chunkSize = chunkSize;
