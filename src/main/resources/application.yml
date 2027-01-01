@@ -9,9 +9,11 @@ spring:
       max-request-size: 20MB
 
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 edith:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
   chunking:
     chunk-size: 500
     overlap: 50

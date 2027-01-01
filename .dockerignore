@@ -1,0 +1,11 @@
+target/
+.git/
+.gitignore
+.idea/
+.vscode/
+.env
+.env.local
+*.log
+edith-frontend/
+test_e2e_pipeline.py
+README.md
